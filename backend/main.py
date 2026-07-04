@@ -1,0 +1,125 @@
+import logging
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+import database
+import models
+import config
+from routers import upload, transactions, anomalies, documents, reconciliation, auth
+from routers import risk, vendors, reconciliation_reports, copilot, filing_readiness, forecasting, explainability
+from routers import workflows, notifications, erp_integrations, filing_operations, audit_events, executive_reporting
+from routers import api_keys, webhooks, marketplace, custom_rules, partner_portal, benchmarking
+from middleware.security import SecurityHeadersMiddleware, RateLimitMiddleware
+from middleware.metrics import JsonLogMiddleware
+
+logging.basicConfig(
+    level=getattr(logging, config.LOG_LEVEL.upper(), logging.INFO),
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+_start_time = time.time()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info("Starting ComplianceOS API v2.0 (env=%s)", config.ENVIRONMENT)
+    config.validate_config()
+    models.Base.metadata.create_all(bind=database.engine)
+    logger.info("Database tables verified")
+    from job_processor import start_worker
+    start_worker()
+    yield
+    logger.info("Shutting down ComplianceOS API")
+
+
+app = FastAPI(
+    title="ComplianceOS API",
+    version="2.0.0",
+    lifespan=lifespan,
+    docs_url="/docs",
+)
+
+cors_origins = ["*"] if config.CORS_ORIGINS == "*" else config.CORS_ORIGINS.split(",")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=cors_origins != ["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.add_middleware(JsonLogMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(
+    RateLimitMiddleware,
+    requests_per_window=config.RATE_LIMIT_REQUESTS,
+    window_seconds=config.RATE_LIMIT_WINDOW,
+)
+
+app.include_router(auth.router)
+app.include_router(upload.router)
+app.include_router(transactions.router)
+app.include_router(anomalies.router)
+app.include_router(documents.router)
+app.include_router(reconciliation.router)
+app.include_router(risk.router)
+app.include_router(vendors.router)
+app.include_router(reconciliation_reports.router)
+app.include_router(copilot.router)
+app.include_router(filing_readiness.router)
+app.include_router(forecasting.router)
+app.include_router(explainability.router)
+app.include_router(workflows.router)
+app.include_router(notifications.router)
+app.include_router(erp_integrations.router)
+app.include_router(filing_operations.router)
+app.include_router(audit_events.router)
+app.include_router(executive_reporting.router)
+app.include_router(api_keys.router)
+app.include_router(webhooks.router)
+app.include_router(marketplace.router)
+app.include_router(custom_rules.router)
+app.include_router(partner_portal.router)
+app.include_router(benchmarking.router)
+
+
+@app.get("/")
+def read_root():
+    return {"message": "Welcome to ComplianceOS API", "version": "2.0.0", "docs": "/docs"}
+
+
+@app.get("/health")
+def health_check():
+    db_ok = True
+    try:
+        with database.SessionLocal() as db:
+            db.execute(database.Base.metadata.tables["organizations"].select().limit(1))
+    except Exception as e:
+        logger.error("Health check DB failure: %s", str(e))
+        db_ok = False
+
+    return {
+        "status": "healthy" if db_ok else "degraded",
+        "version": "2.0.0",
+        "database": "connected" if db_ok else "disconnected",
+        "uptime_seconds": round(time.time() - _start_time, 1),
+    }
+
+
+@app.get("/health/ready")
+def readiness():
+    try:
+        with database.SessionLocal() as db:
+            db.execute(database.Base.metadata.tables["organizations"].select().limit(1))
+        return {"status": "ready"}
+    except Exception:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=503, content={"status": "not ready"})
+
+
+@app.get("/health/live")
+def liveness():
+    return {"status": "alive"}
