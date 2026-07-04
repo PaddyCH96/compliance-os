@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+venv/
+*.db
+*.log
+
+# Environment
+.env
+backend/.env
+
+# Uploads
+backend/uploads/
+uploads/
+
+# Node
+node_modules/
+.next/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Testing
+test.db
+
+# Docker
+.docker/
+
+# OS
+.DS_Store
+Thumbs.db
