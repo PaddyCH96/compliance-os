@@ -2,7 +2,7 @@ FROM python:3.11-slim AS builder
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --user --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
 FROM python:3.11-slim
 
@@ -14,11 +14,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN addgroup --system compliance && adduser --system --ingroup compliance --home /app --shell /bin/false compliance
 
 WORKDIR /app
-COPY --from=builder /root/.local /root/.local
-ENV PATH=/root/.local/bin:$PATH
+COPY --from=builder /usr/local /usr/local
+RUN ldconfig
 
 COPY . .
-
 RUN mkdir -p uploads && chown -R compliance:compliance /app
 
 USER compliance
