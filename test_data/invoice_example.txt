@@ -1,0 +1,11 @@
+TAX INVOICE
+Date: 2023-10-05
+Invoice No: INV-23-001
+Vendor: Cloud Hosting Pvt Ltd
+GSTIN: 27BVPYY1234A1Z5
+Billed To: Our Company (GSTIN: 27AAAAA0000A1Z5)
+
+Description: Monthly Server Costs
+Base Amount: 1000.00
+IGST (18%): 180.00
+Total Amount: 1180.00

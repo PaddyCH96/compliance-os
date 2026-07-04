@@ -1,0 +1,5 @@
+
+        RETAIL INVOICE - Our SME Shop
+        GSTIN: 27AAAAA0000A1Z5 | Date: 2023-10-15 | No: RET-101
+        CRAFT ITEM: 500.00 | GST 5%: 25.0 | Total: 525.0
+        

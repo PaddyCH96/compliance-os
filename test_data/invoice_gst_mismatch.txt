@@ -1,0 +1,5 @@
+
+        INVOICE - Bad Math Vendor
+        GSTIN: 27XYZ123451Z1 | Date: 2023-10-10
+        Base: 1000.0 | GST: 500.0 | Total: 1500.0
+        

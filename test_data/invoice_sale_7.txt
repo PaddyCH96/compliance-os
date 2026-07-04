@@ -1,0 +1,5 @@
+
+            SALE INVOICE - SME
+            GSTIN: 27AAAAA0000A1Z5 | Date: 2023-10-17 | No: S-7
+            Amount: 700.0 | GST: 70.0
+            

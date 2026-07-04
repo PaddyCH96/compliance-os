@@ -1,0 +1,5 @@
+
+        TAX INVOICE - Tech Supplies Ltd
+        GSTIN: 27ABCDE1234F1Z5 | Date: 2023-10-12 | No: TS-992
+        Total: 3540.00
+        
