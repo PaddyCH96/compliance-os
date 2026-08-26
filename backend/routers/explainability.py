@@ -5,7 +5,8 @@ from typing import Optional
 
 from database import get_db
 import models
-import auth
+from auth import get_current_principal, require_scope
+from principal import ApiKeyPrincipal, UserPrincipal
 from services.explainability_service import (
     explain_risk_score,
     explain_reconciliation,
@@ -21,9 +22,10 @@ router = APIRouter(prefix="/explain", tags=["explain"])
 def get_score_explanation(
     month: str = Query(..., description="Month in YYYY-MM format"),
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("explainability:read")),
 ):
-    result = explain_risk_score(db, current_user.org_id, month)
+    result = explain_risk_score(db, principal.org_id, month)
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])
     return result
@@ -33,9 +35,10 @@ def get_score_explanation(
 def get_reconciliation_explanation(
     statement_id: str,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("explainability:read")),
 ):
-    result = explain_reconciliation(db, current_user.org_id, statement_id)
+    result = explain_reconciliation(db, principal.org_id, statement_id)
     if not result:
         raise HTTPException(status_code=404, detail="Statement not found")
     return result
@@ -45,7 +48,8 @@ def get_reconciliation_explanation(
 def get_transaction_explanation(
     transaction_id: str,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("explainability:read")),
 ):
     result = explain_transaction(db, transaction_id)
     if not result:

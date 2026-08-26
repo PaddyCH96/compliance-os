@@ -3,7 +3,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from database import get_db
 import models
-import auth
+from auth import get_current_principal, require_scope
+from principal import ApiKeyPrincipal, UserPrincipal
 from services.benchmarking_service import (
     compute_benchmarks, get_benchmarks, get_org_benchmark_comparison,
 )
@@ -16,9 +17,10 @@ router = APIRouter(prefix="/benchmarking", tags=["benchmarking"])
 @router.post("/compute")
 def compute(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("benchmarking:write")),
 ):
-    if current_user.role not in (models.UserRole.ADMIN,):
+    if isinstance(principal, UserPrincipal) and principal.role not in ("ADMIN",):
         raise HTTPException(status_code=403, detail="Only admins can compute benchmarks")
     return compute_benchmarks(db)
 
@@ -27,7 +29,8 @@ def compute(
 def list_benchmarks(
     benchmark_type: str = Query("risk_score", description="Benchmark type"),
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("benchmarking:read")),
 ):
     return get_benchmarks(db, benchmark_type)
 
@@ -36,6 +39,7 @@ def list_benchmarks(
 def compare(
     benchmark_type: str = Query("risk_score", description="Benchmark type"),
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("benchmarking:read")),
 ):
-    return get_org_benchmark_comparison(db, current_user.org_id, benchmark_type)
+    return get_org_benchmark_comparison(db, principal.org_id, benchmark_type)

@@ -4,7 +4,8 @@ from typing import Optional
 from sqlalchemy.orm import Session
 from database import get_db
 import models
-import auth
+from auth import get_current_principal, require_scope
+from principal import ApiKeyPrincipal, UserPrincipal
 from services.partner_portal_service import (
     register_partner, link_partner_user, add_client_relationship,
     list_client_orgs, get_partner_dashboard, get_partner_user_orgs,
@@ -21,9 +22,10 @@ def register_partner_endpoint(
     contact_email: str,
     contact_phone: Optional[str] = None,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("partner_portal:write")),
 ):
-    if current_user.role not in (models.UserRole.ADMIN,):
+    if isinstance(principal, UserPrincipal) and principal.role not in ("ADMIN",):
         raise HTTPException(status_code=403, detail="Only admins can register partners")
     return register_partner(db, name, contact_email, contact_phone)
 
@@ -34,9 +36,10 @@ def link_partner_user_endpoint(
     user_id: str,
     role: str = "viewer",
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("partner_portal:write")),
 ):
-    if current_user.role not in (models.UserRole.ADMIN,):
+    if isinstance(principal, UserPrincipal) and principal.role not in ("ADMIN",):
         raise HTTPException(status_code=403, detail="Only admins can manage partner users")
     return link_partner_user(db, partner_org_id, user_id, role)
 
@@ -47,9 +50,10 @@ def add_client_relationship_endpoint(
     client_org_id: str,
     access_level: str = "readonly",
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("partner_portal:write")),
 ):
-    if current_user.role not in (models.UserRole.ADMIN,):
+    if isinstance(principal, UserPrincipal) and principal.role not in ("ADMIN",):
         raise HTTPException(status_code=403, detail="Only admins can manage client relationships")
     return add_client_relationship(db, partner_org_id, client_org_id, access_level)
 
@@ -58,9 +62,10 @@ def add_client_relationship_endpoint(
 def list_clients(
     partner_org_id: str,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("partner_portal:read")),
 ):
-    if current_user.role not in (models.UserRole.ADMIN,):
+    if isinstance(principal, UserPrincipal) and principal.role not in ("ADMIN",):
         raise HTTPException(status_code=403, detail="Only admins can view client relationships")
     return list_client_orgs(db, partner_org_id)
 
@@ -69,8 +74,9 @@ def list_clients(
 def partner_dashboard(
     partner_org_id: str,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("partner_portal:read")),
 ):
-    if current_user.role not in (models.UserRole.ADMIN,):
+    if isinstance(principal, UserPrincipal) and principal.role not in ("ADMIN",):
         raise HTTPException(status_code=403, detail="Only admins can view partner dashboard")
     return get_partner_dashboard(db, partner_org_id)

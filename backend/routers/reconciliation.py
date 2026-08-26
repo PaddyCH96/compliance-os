@@ -8,7 +8,8 @@ from typing import List
 from database import get_db
 import models
 import schemas
-import auth
+from auth import get_current_principal, require_scope
+from principal import ApiKeyPrincipal, UserPrincipal
 from services.reconciliation_service import parse_bank_csv, match_transactions, compute_reconciliation_score
 from services.audit_service import log_action
 
@@ -22,7 +23,8 @@ def upload_statement(
     file: UploadFile = File(...),
     month: str = "",
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("reconciliation:write")),
 ):
     if not file.filename or not file.filename.endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only CSV files are supported")
@@ -36,17 +38,17 @@ def upload_statement(
     total_withdrawals = sum(r["withdrawal"] for r in rows)
 
     statement = models.BankStatement(
-        org_id=current_user.org_id,
+        org_id=principal.org_id,
         filename=file.filename,
         statement_month=month or None,
-        uploaded_by=current_user.id,
+        uploaded_by=principal.user_id if isinstance(principal, UserPrincipal) else None,
         total_deposits=total_deposits,
         total_withdrawals=total_withdrawals,
     )
     db.add(statement)
     db.flush()
 
-    matched, unmatched = match_transactions(db, current_user.org_id, rows)
+    matched, unmatched = match_transactions(db, principal.org_id, rows)
 
     for bt in matched:
         bt.statement_id = statement.id
@@ -59,7 +61,7 @@ def upload_statement(
 
     score = compute_reconciliation_score(len(matched), len(rows))
     result = models.ReconciliationResult(
-        org_id=current_user.org_id,
+        org_id=principal.org_id,
         statement_id=statement.id,
         total_matched=len(matched),
         total_unmatched=len(unmatched),
@@ -68,7 +70,7 @@ def upload_statement(
     db.add(result)
     db.commit()
 
-    log_action(db, current_user.org_id, current_user.id,
+    log_action(db, principal.org_id, principal.user_id if isinstance(principal, UserPrincipal) else None,
                "reconciliation.uploaded", "bank_statement", statement.id,
                {"rows": len(rows), "matched": len(matched), "score": score})
 
@@ -87,11 +89,12 @@ def upload_statement(
 @router.get("/", response_model=List[schemas.ReconciliationDetailResponse])
 def list_reconciliations(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("reconciliation:read")),
 ):
     results = (
         db.query(models.ReconciliationResult)
-        .filter(models.ReconciliationResult.org_id == current_user.org_id)
+        .filter(models.ReconciliationResult.org_id == principal.org_id)
         .order_by(desc(models.ReconciliationResult.created_at))
         .all()
     )
@@ -114,11 +117,12 @@ def list_reconciliations(
 def get_reconciliation(
     result_id: str,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("reconciliation:read")),
 ):
     result = db.query(models.ReconciliationResult).filter(
         models.ReconciliationResult.id == result_id,
-        models.ReconciliationResult.org_id == current_user.org_id,
+        models.ReconciliationResult.org_id == principal.org_id,
     ).first()
     if not result:
         raise HTTPException(status_code=404, detail="Reconciliation not found")

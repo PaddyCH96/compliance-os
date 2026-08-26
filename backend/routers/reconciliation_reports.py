@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 import models
-import auth
+from auth import get_current_principal, require_scope
+from principal import ApiKeyPrincipal, UserPrincipal
 from services.reconciliation_intelligence_service import (
     generate_reconciliation_report,
     get_reconciliation_gaps,
@@ -18,11 +19,12 @@ router = APIRouter(prefix="/reconciliation", tags=["reconciliation"])
 @router.get("/reports")
 def list_reports(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("reconciliation:read")),
 ):
     statements = (
         db.query(models.BankStatement)
-        .filter(models.BankStatement.org_id == current_user.org_id)
+        .filter(models.BankStatement.org_id == principal.org_id)
         .order_by(models.BankStatement.uploaded_at.desc())
         .all()
     )
@@ -46,9 +48,10 @@ def list_reports(
 def get_report(
     statement_id: str,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("reconciliation:read")),
 ):
-    report = generate_reconciliation_report(db, current_user.org_id, statement_id)
+    report = generate_reconciliation_report(db, principal.org_id, statement_id)
     if not report:
         raise HTTPException(status_code=404, detail="Statement not found")
     return report
@@ -57,6 +60,7 @@ def get_report(
 @router.get("/gaps")
 def reconciliation_gaps(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("reconciliation:read")),
 ):
-    return get_reconciliation_gaps(db, current_user.org_id)
+    return get_reconciliation_gaps(db, principal.org_id)

@@ -8,7 +8,8 @@ from typing import List, Optional
 from database import get_db
 import models
 import schemas
-import auth
+from auth import get_current_principal, require_scope
+from principal import ApiKeyPrincipal, UserPrincipal
 from services.summary_generator import generate_monthly_summary, export_gstr_data
 
 logger = logging.getLogger(__name__)
@@ -22,9 +23,10 @@ def get_transactions(
     limit: int = Query(100, ge=1, le=500),
     month: Optional[str] = None,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("transactions:read")),
 ):
-    q = db.query(models.Transaction).filter(models.Transaction.org_id == current_user.org_id)
+    q = db.query(models.Transaction).filter(models.Transaction.org_id == principal.org_id)
     if month:
         try:
             y, m = month.split("-")
@@ -40,9 +42,10 @@ def get_transactions(
 def get_summary(
     month: str,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("transactions:read")),
 ):
-    return generate_monthly_summary(db, current_user.org_id, month)
+    return generate_monthly_summary(db, principal.org_id, month)
 
 
 @router.get("/export")
@@ -50,12 +53,13 @@ def export_summary(
     month: str,
     format: str = "json",
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("transactions:read")),
 ):
     if format not in ("json", "csv"):
         raise HTTPException(status_code=400, detail=f"Unsupported export format: {format}")
 
-    summary = generate_monthly_summary(db, current_user.org_id, month)
+    summary = generate_monthly_summary(db, principal.org_id, month)
     content = export_gstr_data(summary, format)
 
     media_type = "application/json" if format == "json" else "text/csv"

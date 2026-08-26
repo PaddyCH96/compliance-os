@@ -4,7 +4,8 @@ from typing import Optional
 from sqlalchemy.orm import Session
 from database import get_db
 import models
-import auth
+from auth import get_current_principal, require_scope
+from principal import ApiKeyPrincipal, UserPrincipal
 from services.rules_engine_service import (
     create_rule, update_rule, list_rules, delete_rule,
 )
@@ -23,23 +24,25 @@ def create_rule_endpoint(
     severity: str = "medium",
     priority: int = 100,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("custom_rules:write")),
 ):
-    if current_user.role not in (models.UserRole.ADMIN, models.UserRole.ACCOUNTANT):
+    if isinstance(principal, UserPrincipal) and principal.role not in ("ADMIN", "ACCOUNTANT"):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     return create_rule(
-        db, current_user.org_id, name, rule_type, conditions,
+        db, principal.org_id, name, rule_type, conditions,
         actions=actions, severity=severity, priority=priority,
-        created_by=current_user.id,
+        created_by=principal.user_id if isinstance(principal, UserPrincipal) else None,
     )
 
 
 @router.get("/")
 def list_rules_endpoint(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("custom_rules:read")),
 ):
-    return list_rules(db, current_user.org_id)
+    return list_rules(db, principal.org_id)
 
 
 @router.put("/{rule_id}")
@@ -47,12 +50,13 @@ def update_rule_endpoint(
     rule_id: str,
     updates: dict,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("custom_rules:write")),
 ):
-    if current_user.role not in (models.UserRole.ADMIN, models.UserRole.ACCOUNTANT):
+    if isinstance(principal, UserPrincipal) and principal.role not in ("ADMIN", "ACCOUNTANT"):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     try:
-        return update_rule(db, rule_id, current_user.org_id, updates, user_id=current_user.id)
+        return update_rule(db, rule_id, principal.org_id, updates, user_id=principal.user_id if isinstance(principal, UserPrincipal) else None)
     except ValueError:
         raise HTTPException(status_code=404, detail="Rule not found")
 
@@ -61,10 +65,11 @@ def update_rule_endpoint(
 def delete_rule_endpoint(
     rule_id: str,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("custom_rules:write")),
 ):
-    if current_user.role not in (models.UserRole.ADMIN,):
+    if isinstance(principal, UserPrincipal) and principal.role not in ("ADMIN",):
         raise HTTPException(status_code=403, detail="Only admins can delete rules")
-    if delete_rule(db, rule_id, current_user.org_id):
+    if delete_rule(db, rule_id, principal.org_id):
         return {"status": "deleted"}
     raise HTTPException(status_code=404, detail="Rule not found")

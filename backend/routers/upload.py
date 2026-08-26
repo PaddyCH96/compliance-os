@@ -10,7 +10,8 @@ import config
 from database import get_db
 import models
 import schemas
-import auth
+from auth import get_current_principal, require_scope
+from principal import ApiKeyPrincipal, UserPrincipal
 from middleware.metrics import get_request_id
 from services.audit_service import log_action
 from services.ocr_service import extract_text_from_file
@@ -29,7 +30,8 @@ async def upload_file(
     request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("documents:write")),
 ):
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
@@ -53,7 +55,7 @@ async def upload_file(
 
     content_hash = hashlib.sha256(content).hexdigest()
     existing = db.query(models.Document).filter(
-        models.Document.org_id == current_user.org_id,
+        models.Document.org_id == principal.org_id,
         models.Document.content_hash == content_hash,
     ).first()
     if existing:
@@ -63,14 +65,14 @@ async def upload_file(
         buffer.write(content)
 
     doc = models.Document(
-        org_id=current_user.org_id,
+        org_id=principal.org_id,
         filename=file.filename,
         file_path=file_location,
         file_type=ext,
         file_size=len(content),
         content_hash=content_hash,
         status=models.DocStatus.PROCESSING,
-        uploaded_by=current_user.id,
+        uploaded_by=principal.user_id if isinstance(principal, UserPrincipal) else None,
     )
     db.add(doc)
     db.commit()
@@ -82,7 +84,7 @@ async def upload_file(
 
         if parsed_data:
             duplicate = db.query(models.Transaction).filter(
-                models.Transaction.org_id == current_user.org_id,
+                models.Transaction.org_id == principal.org_id,
                 models.Transaction.vendor_name == parsed_data.get("vendor_name"),
                 models.Transaction.invoice_no == parsed_data.get("invoice_no"),
                 models.Transaction.total_amount == float(parsed_data.get("total_amount", 0)),
@@ -104,7 +106,7 @@ async def upload_file(
                 line_items = [li if isinstance(li, dict) else {} for li in line_items]
 
             tx = models.Transaction(
-                org_id=current_user.org_id,
+                org_id=principal.org_id,
                 document_id=doc.id,
                 transaction_type=transaction_type,
                 classification=parsed_data.get("classification"),
@@ -127,7 +129,7 @@ async def upload_file(
             db.commit()
             db.refresh(tx)
 
-            anomalies = check_anomalies(tx, db, current_user.org_id)
+            anomalies = check_anomalies(tx, db, principal.org_id)
             if duplicate:
                 anomalies.append({
                     "rule_id": "RULE_DUPLICATE_INVOICE",
@@ -138,7 +140,7 @@ async def upload_file(
 
             for a in anomalies:
                 anom = models.Anomaly(
-                    org_id=current_user.org_id,
+                    org_id=principal.org_id,
                     transaction_id=tx.id,
                     rule_id=a["rule_id"],
                     severity=a.get("severity", "medium"),
@@ -151,8 +153,9 @@ async def upload_file(
             doc.processed_at = datetime.now(timezone.utc)
             db.commit()
 
+            user_id = principal.user_id if isinstance(principal, UserPrincipal) else None
             log_action(
-                db, current_user.org_id, current_user.id,
+                db, principal.org_id, user_id,
                 "document.processed", "document", doc.id,
                 {"filename": file.filename, "transaction_id": tx.id,
                  "confidence": parsed_data.get("confidence", 0)},
@@ -182,7 +185,8 @@ async def upload_file_async(
     request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("documents:write")),
 ):
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
@@ -206,7 +210,7 @@ async def upload_file_async(
 
     content_hash = hashlib.sha256(content).hexdigest()
     existing = db.query(models.Document).filter(
-        models.Document.org_id == current_user.org_id,
+        models.Document.org_id == principal.org_id,
         models.Document.content_hash == content_hash,
     ).first()
     if existing:
@@ -215,26 +219,28 @@ async def upload_file_async(
     with open(file_location, "wb") as buffer:
         buffer.write(content)
 
+    user_id = principal.user_id if isinstance(principal, UserPrincipal) else None
+
     doc = models.Document(
-        org_id=current_user.org_id,
+        org_id=principal.org_id,
         filename=file.filename,
         file_path=file_location,
         file_type=ext,
         file_size=len(content),
         content_hash=content_hash,
         status=models.DocStatus.UPLOADED,
-        uploaded_by=current_user.id,
+        uploaded_by=user_id,
     )
     db.add(doc)
     db.commit()
     db.refresh(doc)
 
     job = models.Job(
-        org_id=current_user.org_id,
+        org_id=principal.org_id,
         job_type=models.JobType.DOCUMENT_PROCESS,
         status=models.JobStatus.QUEUED,
         document_id=doc.id,
-        created_by=current_user.id,
+        created_by=user_id,
     )
     db.add(job)
     db.commit()
@@ -245,7 +251,7 @@ async def upload_file_async(
     enqueue_job(job.id)
 
     log_action(
-        db, current_user.org_id, current_user.id,
+        db, principal.org_id, user_id,
         "document.queued", "document", doc.id,
         {"filename": file.filename, "job_id": job.id},
         ip_address=request.client.host if request.client else None,
@@ -263,11 +269,12 @@ async def upload_file_async(
 def get_job_status(
     job_id: str,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("documents:read")),
 ):
     job = db.query(models.Job).filter(
         models.Job.id == job_id,
-        models.Job.org_id == current_user.org_id,
+        models.Job.org_id == principal.org_id,
     ).first()
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")

@@ -4,7 +4,8 @@ from typing import Optional
 from sqlalchemy.orm import Session
 from database import get_db
 import models
-import auth
+from auth import get_current_principal, require_scope
+from principal import ApiKeyPrincipal, UserPrincipal
 from services.marketplace_service import (
     list_available_apps, install_app, list_installed_apps, get_app_guide,
 )
@@ -15,12 +16,17 @@ router = APIRouter(prefix="/marketplace", tags=["marketplace"])
 
 
 @router.get("/apps")
-def available_apps():
+def available_apps(
+    _scope: None = Depends(require_scope("marketplace:read")),
+):
     return list_available_apps()
 
 
 @router.get("/apps/{provider}/guide")
-def app_guide(provider: str):
+def app_guide(
+    provider: str,
+    _scope: None = Depends(require_scope("marketplace:read")),
+):
     guide = get_app_guide(provider)
     if not guide:
         raise HTTPException(status_code=404, detail="No guide available for this provider")
@@ -33,12 +39,13 @@ def install_app_endpoint(
     config: dict,
     sync_options: Optional[dict] = None,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("marketplace:write")),
 ):
-    if current_user.role not in (models.UserRole.ADMIN, models.UserRole.ACCOUNTANT):
+    if isinstance(principal, UserPrincipal) and principal.role not in ("ADMIN", "ACCOUNTANT"):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     try:
-        result = install_app(db, current_user.org_id, provider, config, sync_options)
+        result = install_app(db, principal.org_id, provider, config, sync_options)
         return result
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -47,6 +54,7 @@ def install_app_endpoint(
 @router.get("/installed")
 def installed_apps(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("marketplace:read")),
 ):
-    return list_installed_apps(db, current_user.org_id)
+    return list_installed_apps(db, principal.org_id)

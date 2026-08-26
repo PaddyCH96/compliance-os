@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 import models
-import auth
+from auth import get_current_principal, require_scope
+from principal import ApiKeyPrincipal, UserPrincipal
 from services.notification_service import get_or_create_config, send_notification
 
 logger = logging.getLogger(__name__)
@@ -28,9 +29,10 @@ class UpdateConfigRequest(BaseModel):
 @router.get("/config")
 def get_config(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("notifications:read")),
 ):
-    config = get_or_create_config(db, current_user.org_id)
+    config = get_or_create_config(db, principal.org_id)
     return {
         "email_enabled": config.email_enabled,
         "smtp_host": config.smtp_host,
@@ -45,9 +47,10 @@ def get_config(
 def update_config(
     req: UpdateConfigRequest,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("notifications:write")),
 ):
-    config = get_or_create_config(db, current_user.org_id)
+    config = get_or_create_config(db, principal.org_id)
     update_data = req.model_dump(exclude_none=True)
     for key, value in update_data.items():
         setattr(config, key, value)

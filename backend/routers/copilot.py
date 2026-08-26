@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 import models
-import auth
+from auth import get_current_principal, require_scope
+from principal import ApiKeyPrincipal, UserPrincipal
 from services.copilot_service import answer_query, get_suggestions
 
 logger = logging.getLogger(__name__)
@@ -22,16 +23,18 @@ class AskRequest(BaseModel):
 def ask_copilot(
     req: AskRequest,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("copilot:read")),
 ):
     if not req.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty")
-    return answer_query(db, current_user.org_id, current_user.id, req.query)
+    return answer_query(db, principal.org_id, principal.user_id if isinstance(principal, UserPrincipal) else None, req.query)
 
 
 @router.get("/suggestions")
 def copilot_suggestions(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    principal: UserPrincipal | ApiKeyPrincipal = Depends(get_current_principal),
+    _scope: None = Depends(require_scope("copilot:read")),
 ):
-    return {"suggestions": get_suggestions(db, current_user.org_id)}
+    return {"suggestions": get_suggestions(db, principal.org_id)}
