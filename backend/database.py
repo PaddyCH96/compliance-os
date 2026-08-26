@@ -1,8 +1,11 @@
 import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
+import config
 
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:password@localhost:5432/compliance_os")
+if config.SANDBOX_MODE:
+    DATABASE_URL = config.SANDBOX_DB_URL
 
 _is_sqlite = DATABASE_URL.startswith("sqlite")
 engine = create_engine(

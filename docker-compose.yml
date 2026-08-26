@@ -66,6 +66,23 @@ services:
     profiles:
       - production
 
+  sandbox:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    profiles:
+      - sandbox
+    ports:
+      - "8001:8000"
+    environment:
+      - ENVIRONMENT=sandbox
+      - SANDBOX_DB_URL=sqlite:///sandbox.db
+      - SECRET_KEY=sandbox-secret-key
+      - RATE_LIMIT_ENABLED=false
+    volumes:
+      - sandbox_data:/app/uploads
+
 volumes:
   postgres_data:
   backend_uploads:
+  sandbox_data:

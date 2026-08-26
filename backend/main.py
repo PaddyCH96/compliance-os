@@ -15,6 +15,7 @@ from routers import api_keys, webhooks, marketplace, custom_rules, partner_porta
 from middleware.security import SecurityHeadersMiddleware, RateLimitMiddleware
 from middleware.metrics import JsonLogMiddleware
 from middleware.redirect import LegacyRedirectMiddleware
+from sandbox import reset_sandbox, seed_sandbox
 
 logging.basicConfig(
     level=getattr(logging, config.LOG_LEVEL.upper(), logging.INFO),
@@ -165,3 +166,25 @@ def readiness():
 @app.get("/health/live")
 def liveness():
     return {"status": "alive"}
+
+
+sandbox_router = APIRouter(prefix="/sandbox", tags=["sandbox"])
+
+
+@sandbox_router.post("/reset")
+def sandbox_reset(
+    db: database.SessionLocal = Depends(database.get_db),
+    current_user: models.User = Depends(auth.get_current_user),
+):
+    if not config.SANDBOX_MODE:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Sandbox not available")
+    if current_user.role != models.UserRole.ADMIN:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=403, detail="Admin only")
+    reset_sandbox(db)
+    result = seed_sandbox(db)
+    return {"status": "reset", **result}
+
+
+app.include_router(sandbox_router)}

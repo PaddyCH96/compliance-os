@@ -22,6 +22,8 @@ ALLOWED_MIME_TYPES = {
 UPLOAD_DIR = "uploads"
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
+SANDBOX_MODE = ENVIRONMENT == "sandbox"
+SANDBOX_DB_URL = os.getenv("SANDBOX_DB_URL", "sqlite:///sandbox.db")
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*")
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 WORKERS = int(os.getenv("WORKERS", "4"))
