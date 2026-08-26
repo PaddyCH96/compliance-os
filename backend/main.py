@@ -2,7 +2,7 @@ import logging
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, APIRouter
 from fastapi.middleware.cors import CORSMiddleware
 
 import database
@@ -14,6 +14,7 @@ from routers import workflows, notifications, erp_integrations, filing_operation
 from routers import api_keys, webhooks, marketplace, custom_rules, partner_portal, benchmarking
 from middleware.security import SecurityHeadersMiddleware, RateLimitMiddleware
 from middleware.metrics import JsonLogMiddleware
+from middleware.redirect import LegacyRedirectMiddleware
 
 logging.basicConfig(
     level=getattr(logging, config.LOG_LEVEL.upper(), logging.INFO),
@@ -26,7 +27,7 @@ _start_time = time.time()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Starting ComplianceOS API v2.0 (env=%s)", config.ENVIRONMENT)
+    logger.info("Starting ComplianceOS API v3.0 (env=%s)", config.ENVIRONMENT)
     config.validate_config()
     models.Base.metadata.create_all(bind=database.engine)
     logger.info("Database tables verified")
@@ -38,9 +39,19 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="ComplianceOS API",
-    version="2.0.0",
+    version="3.0.0",
+    description="ComplianceOS Public API — compliance intelligence, invoice processing, and risk scoring. All endpoints available under /v1/ prefix.",
     lifespan=lifespan,
     docs_url="/docs",
+    openapi_tags=[
+        {"name": "auth", "description": "User authentication and registration"},
+        {"name": "transactions", "description": "Invoice transactions and summaries"},
+        {"name": "risk", "description": "Risk scoring and trending"},
+        {"name": "documents", "description": "Document management"},
+        {"name": "upload", "description": "File upload and processing"},
+        {"name": "api-keys", "description": "API key management"},
+        {"name": "webhooks", "description": "Webhook subscriptions"},
+    ],
 )
 
 cors_origins = ["*"] if config.CORS_ORIGINS == "*" else config.CORS_ORIGINS.split(",")
@@ -53,11 +64,14 @@ app.add_middleware(
 )
 app.add_middleware(JsonLogMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(LegacyRedirectMiddleware)
 app.add_middleware(
     RateLimitMiddleware,
     requests_per_window=config.RATE_LIMIT_REQUESTS,
     window_seconds=config.RATE_LIMIT_WINDOW,
 )
+
+v1_router = APIRouter(prefix="/v1")
 
 app.include_router(auth.router)
 app.include_router(upload.router)
@@ -85,10 +99,38 @@ app.include_router(custom_rules.router)
 app.include_router(partner_portal.router)
 app.include_router(benchmarking.router)
 
+v1_router.include_router(auth.router)
+v1_router.include_router(upload.router)
+v1_router.include_router(transactions.router)
+v1_router.include_router(anomalies.router)
+v1_router.include_router(documents.router)
+v1_router.include_router(reconciliation.router)
+v1_router.include_router(risk.router)
+v1_router.include_router(vendors.router)
+v1_router.include_router(reconciliation_reports.router)
+v1_router.include_router(copilot.router)
+v1_router.include_router(filing_readiness.router)
+v1_router.include_router(forecasting.router)
+v1_router.include_router(explainability.router)
+v1_router.include_router(workflows.router)
+v1_router.include_router(notifications.router)
+v1_router.include_router(erp_integrations.router)
+v1_router.include_router(filing_operations.router)
+v1_router.include_router(audit_events.router)
+v1_router.include_router(executive_reporting.router)
+v1_router.include_router(api_keys.router)
+v1_router.include_router(webhooks.router)
+v1_router.include_router(marketplace.router)
+v1_router.include_router(custom_rules.router)
+v1_router.include_router(partner_portal.router)
+v1_router.include_router(benchmarking.router)
+
+app.include_router(v1_router)
+
 
 @app.get("/")
 def read_root():
-    return {"message": "Welcome to ComplianceOS API", "version": "2.0.0", "docs": "/docs"}
+    return {"message": "Welcome to ComplianceOS API", "version": "3.0.0", "docs": "/docs"}
 
 
 @app.get("/health")
@@ -103,7 +145,7 @@ def health_check():
 
     return {
         "status": "healthy" if db_ok else "degraded",
-        "version": "2.0.0",
+        "version": "3.0.0",
         "database": "connected" if db_ok else "disconnected",
         "uptime_seconds": round(time.time() - _start_time, 1),
     }
