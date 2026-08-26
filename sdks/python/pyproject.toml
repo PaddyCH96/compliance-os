@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "compliance-os"
+version = "1.0.0"
+description = "Python SDK for the ComplianceOS compliance intelligence API"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    { name = "ComplianceOS" },
+]
+keywords = ["compliance", "gst", "india", "api", "sdk"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Office/Business :: Financial",
+]
+dependencies = [
+    "httpx>=0.27.0",
+    "pydantic>=2.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/compliance-os/compliance-os"
+Documentation = "https://docs.complianceos.dev"
+Repository = "https://github.com/compliance-os/compliance-os"
+Issues = "https://github.com/compliance-os/compliance-os/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["compliance_os"]
