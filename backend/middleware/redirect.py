@@ -25,6 +25,13 @@ class LegacyRedirectMiddleware(BaseHTTPMiddleware):
         first_segment = path.strip("/").split("/")[0] if path.strip("/") else ""
 
         if first_segment in KNOWN_PREFIXES:
-            return RedirectResponse(url="/v1" + path, status_code=301)
+            # Only redirect GET/HEAD requests to preserve method for POST/PUT/DELETE
+            if request.method in ("GET", "HEAD"):
+                # Preserve query parameters in redirect
+                query_string = request.url.query
+                redirect_url = "/v1" + path
+                if query_string:
+                    redirect_url += "?" + query_string
+                return RedirectResponse(url=redirect_url, status_code=301)
 
         return await call_next(request)

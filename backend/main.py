@@ -2,13 +2,14 @@ import logging
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, Depends
 from fastapi.middleware.cors import CORSMiddleware
 
 import database
 import models
 import config
-from routers import upload, transactions, anomalies, documents, reconciliation, auth
+from routers import upload, transactions, anomalies, documents, reconciliation, auth as auth_router
+import auth
 from routers import risk, vendors, reconciliation_reports, copilot, filing_readiness, forecasting, explainability
 from routers import workflows, notifications, erp_integrations, filing_operations, audit_events, executive_reporting
 from routers import api_keys, webhooks, marketplace, custom_rules, partner_portal, benchmarking
@@ -74,7 +75,7 @@ app.add_middleware(
 
 v1_router = APIRouter(prefix="/v1")
 
-app.include_router(auth.router)
+app.include_router(auth_router.router)
 app.include_router(upload.router)
 app.include_router(transactions.router)
 app.include_router(anomalies.router)
@@ -100,7 +101,7 @@ app.include_router(custom_rules.router)
 app.include_router(partner_portal.router)
 app.include_router(benchmarking.router)
 
-v1_router.include_router(auth.router)
+v1_router.include_router(auth_router.router)
 v1_router.include_router(upload.router)
 v1_router.include_router(transactions.router)
 v1_router.include_router(anomalies.router)
@@ -187,4 +188,4 @@ def sandbox_reset(
     return {"status": "reset", **result}
 
 
-app.include_router(sandbox_router)}
+app.include_router(sandbox_router)

@@ -21,6 +21,13 @@ _queue_event = threading.Event()
 
 
 def enqueue_job(job_id: str):
+    if config.REDIS_URL:
+        try:
+            from tasks import process_document_task
+            process_document_task.delay(job_id)
+            return
+        except Exception as e:
+            logger.warning("Celery dispatch failed, falling back to in-process: %s", e)
     with _queue_lock:
         _job_queue.append(job_id)
     _queue_event.set()
