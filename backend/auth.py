@@ -4,7 +4,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Header, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError, jwt
 from sqlalchemy.orm import Session
@@ -12,10 +12,15 @@ from sqlalchemy.orm import Session
 import config
 from database import get_db
 import models
+import services.api_platform_service as api_platform_service
+from principal import ApiKeyPrincipal, UserPrincipal, Principal
 
 logger = logging.getLogger(__name__)
 
 security = HTTPBearer(auto_error=False)
+
+def get_api_key_header(x_api_key: Optional[str] = Header(default=None, alias="X-API-Key")) -> Optional[str]:
+    return x_api_key
 
 
 def hash_password(password: str) -> str:
@@ -86,3 +91,39 @@ def require_role(*roles: str):
 
 def org_filter(query, model, user: models.User):
     return query.filter(model.org_id == user.org_id)
+
+
+def get_current_principal(
+    x_api_key: Optional[str] = Depends(get_api_key_header),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    db: Session = Depends(get_db),
+) -> Principal:
+    if x_api_key and x_api_key.strip():
+        record = api_platform_service.validate_api_key(db, x_api_key)
+        if record:
+            return ApiKeyPrincipal(
+                api_key_id=record.id,
+                org_id=record.org_id,
+                scopes=record.scopes or ["*"],
+                rate_limit=record.rate_limit,
+            )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API key")
+
+    if credentials:
+        user = get_current_user(credentials=credentials, db=db)
+        return UserPrincipal(
+            user_id=user.id,
+            org_id=user.org_id,
+            role=user.role.value,
+        )
+
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+
+
+def require_scope(*required_scopes: str):
+    def checker(principal: Principal = Depends(get_current_principal)):
+        if isinstance(principal, ApiKeyPrincipal):
+            if not any(s in principal.scopes or "*" in principal.scopes for s in required_scopes):
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="SCOPE_MISSING")
+        return principal
+    return checker
